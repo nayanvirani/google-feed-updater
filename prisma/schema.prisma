@@ -1,0 +1,95 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// One saved mapping rule per Google Shopping field: where its value should come from.
+// GMC treats each product variant as its own item, so a mapping's source can be scoped
+// to the product or to a specific variant — see app/lib/google-shopping-fields.ts.
+enum SourceType {
+  PRODUCT_FIELD
+  PRODUCT_METAFIELD
+  VARIANT_METAFIELD
+}
+
+model FieldMapping {
+  id             String     @id @default(cuid())
+  shop           String
+  googleFieldKey String // e.g. "age_group", "custom_label_0", "main_image", "additional_images"
+  // "mm-google-shopping" for real Shopify metafield targets, or the MEDIA_NAMESPACE sentinel
+  // (app/lib/google-shopping-fields.ts) for the two image targets, which write via media
+  // mutations (productReorderMedia / productVariantsBulkUpdate) instead of metafieldsSet.
+  googleFieldNamespace String
+  sourceType           SourceType
+  sourceKey            String // product field name (e.g. "vendor") OR metafield key
+  sourceNamespace      String? // set only when sourceType is PRODUCT_METAFIELD or VARIANT_METAFIELD
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([shop, googleFieldKey, googleFieldNamespace])
+  @@index([shop])
+}
+
+// One row per sync attempt, whether triggered manually or by a product webhook.
+enum SyncStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  PARTIAL
+}
+
+model SyncRun {
+  id            String     @id @default(cuid())
+  shop          String
+  status        SyncStatus @default(PENDING)
+  totalProducts Int        @default(0)
+  processed     Int        @default(0)
+  succeeded     Int        @default(0)
+  failed        Int        @default(0)
+  startedAt     DateTime   @default(now())
+  finishedAt    DateTime?
+  triggeredBy   String // "manual" | "webhook"
+  logs          SyncLog[]
+
+  @@index([shop, startedAt])
+}
+
+model SyncLog {
+  id        String   @id @default(cuid())
+  syncRunId String
+  syncRun   SyncRun  @relation(fields: [syncRunId], references: [id])
+  productId String // Shopify product (or, for variant-scoped writes, variant) GID
+  level     String // "info" | "error"
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([syncRunId])
+}
